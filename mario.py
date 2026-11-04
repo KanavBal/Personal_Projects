@@ -17,13 +17,10 @@ def main():
         done = terminated or truncated
         env.render()
 
-        # This next part checks if there are any enimies.
-        enemies = game_enemies(env)
         grid = get_visible_grid(env) # Returns the entire grid as numbered list
         for row in grid: # Prints entire grid, row by row
             print(row)
 
-        print(f"Enemies: {enemies}")
         print("STATE SHAPE:")
         print(state.shape)
         print("\nINFO:")
@@ -31,29 +28,6 @@ def main():
 
     env.close()
 
-
-
-def game_enemies(env):
-    ram = env.unwrapped.ram
-
-    mario_x = int(ram[0x0086])
-    mario_y = int(ram[0x00CE])
-
-    enemies = []
-
-    for i in range(5):
-        if ram[0x000F + i]:
-            enemies.append({
-                "type": int(ram[0x0016 + i]),
-                "x": int(ram[0x0087 + i]),
-                "y": int(ram[0x00CF + i])
-            })
-
-    for enemy in enemies:
-        enemy["relative_x"] = enemy["x"] - mario_x
-        enemy["relative_y"] = enemy["y"] - mario_y
-
-    return enemies
 
 
 def get_visible_grid(env):
@@ -95,7 +69,26 @@ def get_visible_grid(env):
     if 0 <= mario_tile_x < 16 and 0 <= mario_tile_y < 13: # Checks if mario is within the bounds
         grid[mario_tile_y][mario_tile_x] = 2
 
-        
+    for i in range(5):
+        active = ram[0x0F + i]
+
+        if active:
+
+            # Finding position, and then relative pos for each axis:
+            enemy_world_x = (int(ram[0x6E + i]) * 256 + int(ram[0x87 + i])) 
+            enemy_screen_x = enemy_world_x - screen_left_x
+
+            #Y:
+            enemy_y = int(ram[0xCF + i])
+
+            # Grid/tiles corrdinates:
+            enemy_tile_x = (enemy_screen_x + 8) // 16
+            enemy_tile_y = (enemy_y + 8 - 32) // 16
+
+            if 0 <= enemy_tile_x < 16 and 0 <= enemy_tile_y < 13: # Checking if pos is valid
+                grid[enemy_tile_y][enemy_tile_x] = -1 # Adding a value for an enemy
+    
+
     return grid
 
 def tile_to_ram_address(x, y): # This function returns the RAM adress of a single tile
