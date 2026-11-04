@@ -3,8 +3,9 @@ from nes_py.wrappers import JoypadSpace
 import gym_super_mario_bros
 from gym_super_mario_bros.actions import SIMPLE_MOVEMENT
 import numpy as np
+import time
 
-class Nerual_Layer:
+class Neural_Layer:
     # Initializes a neuron, takes amout of neurons and input pr. neuron as input
     def __init__(self, n_inputs, n_neurons): 
         # Sets random weights and biases
@@ -33,8 +34,8 @@ def main():
     game_state = [] # 16 x 15 tiles stored here as the input for the neural network
 
     # Initializing the 3 layers of the neural network
-    hidden_layer = Nerual_Layer(208, 10)
-    output_layer = Nerual_Layer(10, 7)
+    hidden_layer = Neural_Layer(208, 10)
+    output_layer = Neural_Layer(10, 7)
     activation_ReLU_hidden = Activation_ReLU()
     activation_softmax = Activation_Softmax() # Using softmax activation function for output layer
 
@@ -42,7 +43,7 @@ def main():
 
     for step in range(2500):
         if done:
-            state, info = env.reset(seed=321)
+            state, info = env.reset(seed=123)
 
         grid = get_visible_grid(env) # Returns the entire grid as numbered list
         for row in grid: # Prints entire grid, row by row
@@ -56,11 +57,14 @@ def main():
         activation_softmax.forward(output_layer.output)
 
         movement = activation_softmax.output
+        action = int(np.argmax(activation_softmax.output))
         
-        state, reward, terminated, truncated, info = env.step(env.action_space.sample())
+        state, reward, terminated, truncated, info = env.step(action)
         done = terminated or truncated
+        time.sleep(0.05)
         env.render()
-
+        print("Network output:", movement)
+        print("Chosen action:", action)
        
 
         
