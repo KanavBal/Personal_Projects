@@ -38,19 +38,41 @@ def main():
     output_layer = Neural_Layer(10, 7)
     activation_ReLU_hidden = Activation_ReLU()
     activation_softmax = Activation_Softmax() # Using softmax activation function for output layer
-
-
+    
+    ram = env.unwrapped.ram
+    mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
+    furthest_x = mario_level_x
+    steps_without_progress = 0
 
     for step in range(2500):
+
+        # This if statement resets the enviroment.
         if done:
-            state, info = env.reset(seed=123)
+            state, info = env.reset(seed=111)
+
+            # Selects new random weights and biases for the neuron layers every time the game resets
+            hidden_layer.weights += 0.05 * np.random.randn(*hidden_layer.weights.shape)
+            hidden_layer.biases += 0.05 * np.random.randn(*hidden_layer.biases.shape)
+            
+            output_layer.weights += 0.05 * np.random.randn(*output_layer.weights.shape)
+            output_layer.biases += 0.05 * np.random.randn(*output_layer.biases.shape)
+
+            # Resets the timeout functionality
+            ram = env.unwrapped.ram
+            mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
+
+            furthest_x = mario_level_x
+            steps_without_progress = 0
+
 
         grid = get_visible_grid(env) # Returns the entire grid as numbered list
         for row in grid: # Prints entire grid, row by row
             print(row)
 
+        # Converts input to redable numpy array for neural network. 
         network_input = np.array(grid).flatten().reshape(1, -1)
 
+        # Runs the calculations in the neural network
         hidden_layer.forward(network_input)
         activation_ReLU_hidden.forward(hidden_layer.output)
         output_layer.forward(activation_ReLU_hidden.output)
@@ -60,8 +82,25 @@ def main():
         action = int(np.argmax(activation_softmax.output))
         
         state, reward, terminated, truncated, info = env.step(action)
-        done = terminated or truncated
-        time.sleep(0.05)
+        
+        ram = env.unwrapped.ram
+        mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
+
+        # Determans how far mario has come and if it is further than before
+        if mario_level_x > furthest_x:
+            furthest_x = mario_level_x
+            steps_without_progress = 0
+        else:
+            steps_without_progress += 1
+
+        # Sets timeout to true if mario has not made progress for too long (x seconds)
+        if steps_without_progress > 60*10:
+            timeout = True
+        else:
+            timeout = False
+
+        done = terminated or truncated or timeout
+        time.sleep(1/60)
         env.render()
         print("Network output:", movement)
         print("Chosen action:", action)
