@@ -48,32 +48,40 @@ class Nerual_Network:
 
 def main():
     env = gym.make('SuperMarioBros-v0', render_mode='human') # Renders the window
-    env = JoypadSpace(env, SIMPLE_MOVEMENT) # Enables predefined simpler movements
+    env = JoypadSpace(env, SIMPLE_MOVEMENT) # Enables predefined simpler movement   
+    network_population = []
+    
+    for i in range(6):
+        population = Nerual_Network(208, 10, 7)
+        network_population.append(population)
 
-    done = True # Resets the enviroment before moving on
-    game_state = [] # 16 x 15 tiles stored here as the input for the neural network
+    for network in network_population:
+        fitness = play_episode(env,network)
+        network.fitness = fitness
 
-    # Initializing the 3 layers of the neural network
+    env.close()
+    for i, network in enumerate(network_population):
+        print(f"Network {i + 1}: fitness = {network.fitness}")
+        
+'''
+#This is the old code that was used to test the neural network, but it is not used anymore. It is kept here for reference.
+# Initializing the 3 layers of the neural network
     network1 = Nerual_Network(208, 10, 7) # Input layer, hidden layer, output layer
-    
-    ram = env.unwrapped.ram
-    mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
-    furthest_x = mario_level_x
-    steps_without_progress = 0
 
-    bestfitness = 0
-    best_hidden_weight = 0
-    best_hidden_biases = 0
-    
-    best_output_weights = 0
-    best_output_biases = 0
-    attempts = 0
-    breeding_pool = []
-    first_run = True
-    start_x = mario_level_x
-    score = 0
-    best_tweaks = None
-    
+ram = env.unwrapped.ram
+mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
+furthest_x = mario_level_x
+steps_without_progress = 0
+
+done = True # Resets the enviroment before moving on
+game_state = [] # 16 x 15 tiles stored here as the input for the neural network
+bestfitness = 0
+attempts = 0
+breeding_pool = []
+first_run = True
+start_x = mario_level_x
+score = 0
+best_tweaks = None
 
     while True:
         # This if statement resets the enviroment.
@@ -130,10 +138,55 @@ def main():
     #print(f"{best_output_biases}\n")
     #print(f"{best_output_weights}\n")
                      
-    env.close()
+'''
 
+def play_episode(env, network):
+    state, info = env.reset(seed=111)
 
+    ram = env.unwrapped.ram
+    mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86])
 
+    start_x = mario_level_x
+    furthest_x = mario_level_x
+
+    steps_without_progress = 0
+    score = 0
+    done = False
+    while not done:            
+        # Gets the current grid and prints it to the console
+        grid = get_visible_grid(env)
+        for row in grid: # Prints entire grid, row by row
+            print(row)
+
+        network_input = np.array(grid).flatten().reshape(1, -1)
+        prediction = network.predict(network_input)
+        action = int(np.argmax(prediction))
+        state, reward, terminated, truncated, info = env.step(action)
+        score = info["score"]
+        ram = env.unwrapped.ram
+        mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
+
+        # Determans how far mario has come and if it is further than before
+        if mario_level_x > furthest_x:
+            furthest_x = mario_level_x
+            steps_without_progress = 0
+        else:
+            steps_without_progress += 1
+
+        # Sets timeout to true if mario has not made progress for too long (x seconds)
+        if steps_without_progress > 60*10:
+            timeout = True
+        else:
+            timeout = False
+
+        done = terminated or truncated or timeout
+        time.sleep(1/60)
+        env.render()
+
+    distance = furthest_x - start_x
+    fitness = distance + 0.1 * score
+
+    return fitness
 
 def get_visible_grid(env):
     ram = env.unwrapped.ram
@@ -255,6 +308,7 @@ def finish_attempt(env,
 
     first_run = False
     return (first_run, start_x,furthest_x,steps_without_progress,attempts,bestfitness,breeding_pool,best_tweaks)
+
 
 
 main()
