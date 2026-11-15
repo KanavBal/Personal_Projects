@@ -30,6 +30,21 @@ class Activation_Softmax:
         probabilities = exp_values/np.sum(exp_values, axis=1, keepdims=True)
         self.output = probabilities
 
+class Nerual_Network:
+    def __init__(self, input_size, hidden_size, output_size):
+        self.hidden_layer = Neural_Layer(input_size, hidden_size)
+        self.output_layer = Neural_Layer(hidden_size, output_size)
+        self.activation_ReLU_hidden = Activation_ReLU()
+        self.activation_softmax = Activation_Softmax()
+        self.fitness = 0
+
+    def predict(self, inputs):
+        self.hidden_layer.forward(inputs)
+        self.activation_ReLU_hidden.forward(self.hidden_layer.output)
+        self.output_layer.forward(self.activation_ReLU_hidden.output)
+        self.activation_softmax.forward(self.output_layer.output)
+        return self.activation_softmax.output
+
 
 def main():
     env = gym.make('SuperMarioBros-v0', render_mode='human') # Renders the window
@@ -39,10 +54,7 @@ def main():
     game_state = [] # 16 x 15 tiles stored here as the input for the neural network
 
     # Initializing the 3 layers of the neural network
-    hidden_layer = Neural_Layer(208, 10)
-    output_layer = Neural_Layer(10, 7)
-    activation_ReLU_hidden = Activation_ReLU()
-    activation_softmax = Activation_Softmax() # Using softmax activation function for output layer
+    network1 = Nerual_Network(208, 10, 7) # Input layer, hidden layer, output layer
     
     ram = env.unwrapped.ram
     mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
@@ -68,7 +80,7 @@ def main():
         if done:
             (first_run,start_x,furthest_x,steps_without_progress,attempts,bestfitness,breeding_pool,best_tweaks
             ) = finish_attempt(
-                env,hidden_layer,output_layer,first_run,furthest_x,start_x,score,attempts,bestfitness,breeding_pool,best_tweaks
+                env,network1.hidden_layer,network1.output_layer,first_run,furthest_x,start_x,score,attempts,bestfitness,breeding_pool,best_tweaks
             )
             
 
@@ -80,13 +92,10 @@ def main():
         network_input = np.array(grid).flatten().reshape(1, -1)
 
         # Runs the calculations in the neural network
-        hidden_layer.forward(network_input)
-        activation_ReLU_hidden.forward(hidden_layer.output)
-        output_layer.forward(activation_ReLU_hidden.output)
-        activation_softmax.forward(output_layer.output)
+        prediction = network1.predict(network_input)
 
-        movement = activation_softmax.output
-        action = int(np.argmax(activation_softmax.output))
+        movement = prediction
+        action = int(np.argmax(prediction)) # Gets the index of the highest value in the output layer, which is the action to be taken
         
         state, reward, terminated, truncated, info = env.step(action)
         score = info["score"]
@@ -208,27 +217,22 @@ def finish_attempt(env,
 
         if fitness > bestfitness:
             bestfitness = fitness 
-            best_hidden_weight = hidden_layer.weights.copy()
-            best_hidden_biases = hidden_layer.biases.copy()
-            best_output_weights = output_layer.weights.copy()
-            best_output_biases = output_layer.biases.copy()
+            best_tweaks = [
+                hidden_layer.weights.copy(),
+                hidden_layer.biases.copy(),
+                output_layer.weights.copy(),
+                output_layer.biases.copy()
+            ]
+            
 
         attempts += 1
 
         if attempts == 6:
-            best_tweaks = []
-            best_tweaks.append(best_hidden_weight)
-            best_tweaks.append(best_hidden_biases)
-            best_tweaks.append(best_output_weights)
-            best_tweaks.append(best_output_biases)
-
+            
             breeding_pool.append(best_tweaks)
             attempts = 0
             bestfitness = 0
-            best_hidden_weight = 0
-            best_hidden_biases = 0
-            best_output_weights = 0
-            best_output_biases = 0
+            best_tweaks = None
 
             # Selects new random weights and biases for the neuron layers every time the game resets
             hidden_layer.weights = 0.10 * np.random.randn(hidden_layer.weights.shape[0], hidden_layer.weights.shape[1])
