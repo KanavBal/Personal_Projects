@@ -1,3 +1,8 @@
+'''
+This program imports a mario game, and uses a untrained neural network to try and learn to play
+the game optimally. 
+'''
+
 import gymnasium as gym
 from nes_py.wrappers import JoypadSpace
 import gym_super_mario_bros
@@ -44,26 +49,28 @@ def main():
     furthest_x = mario_level_x
     steps_without_progress = 0
 
-    for step in range(2500):
+    bestfitness = 0
+    best_hidden_weight = 0
+    best_hidden_biases = 0
+    
+    best_output_weights = 0
+    best_output_biases = 0
+    attempts = 0
+    breeding_pool = []
+    first_run = True
+    start_x = mario_level_x
+    score = 0
+    best_tweaks = None
+    
 
+    while True:
         # This if statement resets the enviroment.
         if done:
-            state, info = env.reset(seed=111)
-
-            # Selects new random weights and biases for the neuron layers every time the game resets
-            hidden_layer.weights += 0.05 * np.random.randn(*hidden_layer.weights.shape)
-            hidden_layer.biases += 0.05 * np.random.randn(*hidden_layer.biases.shape)
+            (first_run,start_x,furthest_x,steps_without_progress,attempts,bestfitness,breeding_pool,best_tweaks
+            ) = finish_attempt(
+                env,hidden_layer,output_layer,first_run,furthest_x,start_x,score,attempts,bestfitness,breeding_pool,best_tweaks
+            )
             
-            output_layer.weights += 0.05 * np.random.randn(*output_layer.weights.shape)
-            output_layer.biases += 0.05 * np.random.randn(*output_layer.biases.shape)
-
-            # Resets the timeout functionality
-            ram = env.unwrapped.ram
-            mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
-
-            furthest_x = mario_level_x
-            steps_without_progress = 0
-
 
         grid = get_visible_grid(env) # Returns the entire grid as numbered list
         for row in grid: # Prints entire grid, row by row
@@ -82,6 +89,7 @@ def main():
         action = int(np.argmax(activation_softmax.output))
         
         state, reward, terminated, truncated, info = env.step(action)
+        score = info["score"]
         
         ram = env.unwrapped.ram
         mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
@@ -102,17 +110,18 @@ def main():
         done = terminated or truncated or timeout
         time.sleep(1/60)
         env.render()
-        print("Network output:", movement)
+        #print("Network output:", movement)
         print("Chosen action:", action)
        
+        #print("\nINFO:")
+        #print(info)
 
-        
-        print("\nINFO:")
-        print(info)
-
+    #print(f"{best_hidden_weight}\n")
+    #print(f"{best_hidden_biases}\n")
+    #print(f"{best_output_biases}\n")
+    #print(f"{best_output_weights}\n")
+                     
     env.close()
-
-
 
 
 
@@ -179,6 +188,69 @@ def tile_to_ram_address(x, y): # This function returns the RAM adress of a singl
     address = 0x500 + x_in_page + y_in_memory * 16
     return address
 
+
+def finish_attempt(env,
+                hidden_layer,
+                output_layer,
+                first_run,
+                furthest_x,
+                start_x,
+                score,
+                attempts,
+                bestfitness,
+                breeding_pool,
+                best_tweaks):
+    # Only evaluate if Mario has actually completed an attempt
+    if not first_run:
+        distance = furthest_x - start_x
+        fitness = distance + 0.1 * score
+
+
+        if fitness > bestfitness:
+            bestfitness = fitness 
+            best_hidden_weight = hidden_layer.weights.copy()
+            best_hidden_biases = hidden_layer.biases.copy()
+            best_output_weights = output_layer.weights.copy()
+            best_output_biases = output_layer.biases.copy()
+
+        attempts += 1
+
+        if attempts == 6:
+            best_tweaks = []
+            best_tweaks.append(best_hidden_weight)
+            best_tweaks.append(best_hidden_biases)
+            best_tweaks.append(best_output_weights)
+            best_tweaks.append(best_output_biases)
+
+            breeding_pool.append(best_tweaks)
+            attempts = 0
+            bestfitness = 0
+            best_hidden_weight = 0
+            best_hidden_biases = 0
+            best_output_weights = 0
+            best_output_biases = 0
+
+            # Selects new random weights and biases for the neuron layers every time the game resets
+            hidden_layer.weights = 0.10 * np.random.randn(hidden_layer.weights.shape[0], hidden_layer.weights.shape[1])
+            hidden_layer.biases = np.zeros((1, hidden_layer.biases.shape[1]))
+
+            output_layer.weights = 0.10 * np.random.randn(output_layer.weights.shape[0], output_layer.weights.shape[1])
+            output_layer.biases = np.zeros((1, output_layer.biases.shape[1])) 
+
+    # Resets the enviroment and gets the initial state and info
+    state, info = env.reset(seed=111)
+
+    # Resets the timeout functionality
+    ram = env.unwrapped.ram
+    mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
+
+    start_x = mario_level_x
+    furthest_x = mario_level_x
+    steps_without_progress = 0
+    score = 0
+
+    first_run = False
+    return (first_run, start_x,furthest_x,steps_without_progress,attempts,bestfitness,breeding_pool,best_tweaks)
 
 
 main()
