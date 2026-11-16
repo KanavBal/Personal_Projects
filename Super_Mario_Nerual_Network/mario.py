@@ -10,6 +10,7 @@ from gym_super_mario_bros.actions import SIMPLE_MOVEMENT
 import numpy as np
 import time
 import random
+import multiprocessing as mp
 
 class Neural_Layer:
     # Initializes a neuron, takes amout of neurons and input pr. neuron as input
@@ -322,7 +323,9 @@ def mutate(network, mutation_rate):
         if random.random() < mutation_rate:
             network.output_layer.biases[0, i] += np.random.normal(0,0.05)
 
-main()
+if __name__ == "__main__":
+    mp.set_start_method("spawn")
+    main()
 
 
 '''
