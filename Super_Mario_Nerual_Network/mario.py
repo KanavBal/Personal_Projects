@@ -47,16 +47,18 @@ class Nerual_Network:
         return self.activation_softmax.output
 
 
+
 def main():
+    # Creates an initial population of neural networks
+    network_population = []
+    for i in range(6):
+        population = Nerual_Network(208, 10, 7)
+        network_population.append(population)
+
     for generation in range(10):  # Number of generations
 
         env = gym.make('SuperMarioBros-v0', render_mode='human') # Renders the window
         env = JoypadSpace(env, SIMPLE_MOVEMENT) # Enables predefined simpler movement   
-        network_population = []
-        
-        for i in range(6):
-            population = Nerual_Network(208, 10, 7)
-            network_population.append(population)
 
         for network in network_population:
             fitness = play_episode(env,network)
@@ -67,26 +69,31 @@ def main():
 
         network_population.sort(key=lambda network: network.fitness,reverse=True)
         print(f"Best network fitness: {network_population[0].fitness}")
+        best_network = network_population[0]
 
-        # Adding the neura netowrks to the mating pool based on their fitness
-        mating_pool = []
-        for network in network_population:
-            n = int(network.fitness/10)  # Adjust the scaling factor as needed
-            for _ in range(n):
-                mating_pool.append(network)
+        new_population = [best_network]  # Keep the best network for the next generation
 
-        for i in range(len(network_population)):
-            #Choosing two parents from the mating pool
-            parent1 = random.choice(mating_pool)
-            parent2 = random.choice(mating_pool)
+        while len(new_population) < len(network_population):
+            # Adding the neura netowrks to the mating pool based on their fitness
+            mating_pool = []
+            for network in network_population:
+                n = int(network.fitness/10)  # Adjust the scaling factor as needed
+                for _ in range(n):
+                    mating_pool.append(network)
 
-            # Creating a child network by crossover and mutation
-            child = crossover(parent1, parent2)
-            mutate(child, mutation_rate=0.01)
+            while len(new_population) < len(network_population):
+                #Choosing two parents from the mating pool
+                parent1 = random.choice(mating_pool)
+                parent2 = random.choice(mating_pool)
 
-            # Replacing the old network with the new child network
-            network_population[i] = child
+                # Creating a child network by crossover and mutation
+                child = crossover(parent1, parent2)
+                mutate(child, mutation_rate=0.01)
 
+                # Replacing the old network with the new child network
+                new_population.append(child)
+
+        network_population = new_population
         env.close()
         
 
