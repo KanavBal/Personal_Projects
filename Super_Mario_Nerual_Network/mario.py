@@ -105,7 +105,7 @@ def main():
 
 
 def play_episode(env, network):
-    state, info = env.reset(seed=111)
+    state, info = env.reset(seed=567)
 
     ram = env.unwrapped.ram
     mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86])
@@ -144,7 +144,7 @@ def play_episode(env, network):
             timeout = False
 
         done = terminated or truncated or timeout
-        #time.sleep(1/60)
+        time.sleep(1/60)
         env.render()
 
     distance = furthest_x - start_x
