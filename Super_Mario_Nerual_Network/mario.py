@@ -1,5 +1,5 @@
 '''
-This program imports a mario game, and uses a untrained neural network to try and learn to play
+This program imports a mario game, and uses an untrained neural network to try and learn to play
 the game optimally. 
 '''
 
@@ -50,58 +50,76 @@ class Nerual_Network:
 
 
 def main():
-    # Creates an initial population of neural networks
-    network_population = []
-    for i in range(6):
-        population = Nerual_Network(208, 10, 7)
-        network_population.append(population)
 
-    for generation in range(10):  # Number of generations
+    # Set parameters for simulation
+    population_size = 6
+    generations = 10
 
-        env = gym.make('SuperMarioBros-v0', render_mode='human') # Renders the window
-        env = JoypadSpace(env, SIMPLE_MOVEMENT) # Enables predefined simpler movement   
+    network_population = [None] * population_size
+
+
+    for generation in range(generations):  # Number of generations
+
+        for i in range(population_size):
+            network_population[i] = run_network(network_population[i])
+
+        # Rank the networks
+        network_population.sort(
+            key=lambda network: network.fitness,
+            reverse=True
+        )
+
+        # Select the best network and keep it for next round 
+        best_network = network_population[0]
+        print(f"Generation: {generation + 1}")
+        print(f"Best fitness: {best_network.fitness}")
+
+
+        # Do not reproduce after the final generation
+        if generation == generations - 1:
+            break
+
+        # Create mating pool
+        mating_pool = []
 
         for network in network_population:
-            fitness = play_episode(env,network)
-            network.fitness = fitness
+            n = max(1, int(network.fitness / 10))
+            for _ in range(n):
+                mating_pool.append(network)
 
-        for i, network in enumerate(network_population):
-            print(f"Network {i + 1}: fitness = {network.fitness}")
+        # Preserve the best network
+        new_population = [best_network]
 
-        network_population.sort(key=lambda network: network.fitness,reverse=True)
-        print(f"Best network fitness: {network_population[0].fitness}")
-        best_network = network_population[0]
+        # Create children
+        while len(new_population) < population_size:
+            parent1 = random.choice(mating_pool) # Choose random parent A
+            parent2 = random.choice(mating_pool) # Choose random parent B 
+            child = crossover(parent1, parent2) # Create chile of random parents
 
-        new_population = [best_network]  # Keep the best network for the next generation
+            mutate(child, mutation_rate=0.01) # Mutate chile
 
-        while len(new_population) < len(network_population):
-            # Adding the neura netowrks to the mating pool based on their fitness
-            mating_pool = []
-            for network in network_population:
-                n = int(network.fitness/10)  # Adjust the scaling factor as needed
-                for _ in range(n):
-                    mating_pool.append(network)
+            new_population.append(child) # Add child to population of new networks
 
-            while len(new_population) < len(network_population):
-                #Choosing two parents from the mating pool
-                parent1 = random.choice(mating_pool)
-                parent2 = random.choice(mating_pool)
+        network_population = new_population # Replace old networks with new mutated ones
 
-                # Creating a child network by crossover and mutation
-                child = crossover(parent1, parent2)
-                mutate(child, mutation_rate=0.01)
-
-                # Replacing the old network with the new child network
-                new_population.append(child)
-
-        network_population = new_population
-        env.close()
         
 
 
+def run_network(network=None):
+    # Creates a network if one is not passed to the function
+    if network is None:
+        network = Nerual_Network(208, 10, 7)
 
+    env = gym.make('SuperMarioBros-v0', render_mode='human') # Renders the window
+    env = JoypadSpace(env, SIMPLE_MOVEMENT) # Enables predefined simpler movement 
 
-
+    try:
+        # Run the network and assign fitness
+        network.fitness = play_episode(env, network)
+    finally:
+        env.close()
+    
+    return network
 
 
 def play_episode(env, network):
@@ -215,64 +233,6 @@ def tile_to_ram_address(x, y): # This function returns the RAM adress of a singl
     return address
 
 
-def finish_attempt(env,
-                hidden_layer,
-                output_layer,
-                first_run,
-                furthest_x,
-                start_x,
-                score,
-                attempts,
-                bestfitness,
-                breeding_pool,
-                best_tweaks):
-    # Only evaluate if Mario has actually completed an attempt
-    if not first_run:
-        distance = furthest_x - start_x
-        fitness = distance + 0.1 * score
-
-
-        if fitness > bestfitness:
-            bestfitness = fitness 
-            best_tweaks = [
-                hidden_layer.weights.copy(),
-                hidden_layer.biases.copy(),
-                output_layer.weights.copy(),
-                output_layer.biases.copy()
-            ]
-            
-
-        attempts += 1
-
-        if attempts == 6:
-            
-            breeding_pool.append(best_tweaks)
-            attempts = 0
-            bestfitness = 0
-            best_tweaks = None
-
-            # Selects new random weights and biases for the neuron layers every time the game resets
-            hidden_layer.weights = 0.10 * np.random.randn(hidden_layer.weights.shape[0], hidden_layer.weights.shape[1])
-            hidden_layer.biases = np.zeros((1, hidden_layer.biases.shape[1]))
-
-            output_layer.weights = 0.10 * np.random.randn(output_layer.weights.shape[0], output_layer.weights.shape[1])
-            output_layer.biases = np.zeros((1, output_layer.biases.shape[1])) 
-
-    # Resets the enviroment and gets the initial state and info
-    state, info = env.reset(seed=111)
-
-    # Resets the timeout functionality
-    ram = env.unwrapped.ram
-    mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
-
-    start_x = mario_level_x
-    furthest_x = mario_level_x
-    steps_without_progress = 0
-    score = 0
-
-    first_run = False
-    return (first_run, start_x,furthest_x,steps_without_progress,attempts,bestfitness,breeding_pool,best_tweaks)
-
 # This function creates a child neural network by combining the weights and biases of two parent networks
 def crossover(parent1, parent2): 
     child = Nerual_Network(parent1.hidden_layer.weights.shape[0], parent1.hidden_layer.weights.shape[1], parent1.output_layer.weights.shape[1])
@@ -323,84 +283,10 @@ def mutate(network, mutation_rate):
         if random.random() < mutation_rate:
             network.output_layer.biases[0, i] += np.random.normal(0,0.05)
 
+
+
+
+
 if __name__ == "__main__":
     mp.set_start_method("spawn")
     main()
-
-
-'''
-#This is the old code that was used to test the neural network, but it is not used anymore. It is kept here for reference.
-# Initializing the 3 layers of the neural network
-    network1 = Nerual_Network(208, 10, 7) # Input layer, hidden layer, output layer
-
-ram = env.unwrapped.ram
-mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
-furthest_x = mario_level_x
-steps_without_progress = 0
-
-done = True # Resets the enviroment before moving on
-game_state = [] # 16 x 15 tiles stored here as the input for the neural network
-bestfitness = 0
-attempts = 0
-breeding_pool = []
-first_run = True
-start_x = mario_level_x
-score = 0
-best_tweaks = None
-
-    while True:
-        # This if statement resets the enviroment.
-        if done:
-            (first_run,start_x,furthest_x,steps_without_progress,attempts,bestfitness,breeding_pool,best_tweaks
-            ) = finish_attempt(
-                env,network1.hidden_layer,network1.output_layer,first_run,furthest_x,start_x,score,attempts,bestfitness,breeding_pool,best_tweaks
-            )
-            
-
-        grid = get_visible_grid(env) # Returns the entire grid as numbered list
-        for row in grid: # Prints entire grid, row by row
-            print(row)
-
-        # Converts input to redable numpy array for neural network. 
-        network_input = np.array(grid).flatten().reshape(1, -1)
-
-        # Runs the calculations in the neural network
-        prediction = network1.predict(network_input)
-
-        movement = prediction
-        action = int(np.argmax(prediction)) # Gets the index of the highest value in the output layer, which is the action to be taken
-        
-        state, reward, terminated, truncated, info = env.step(action)
-        score = info["score"]
-        
-        ram = env.unwrapped.ram
-        mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
-
-        # Determans how far mario has come and if it is further than before
-        if mario_level_x > furthest_x:
-            furthest_x = mario_level_x
-            steps_without_progress = 0
-        else:
-            steps_without_progress += 1
-
-        # Sets timeout to true if mario has not made progress for too long (x seconds)
-        if steps_without_progress > 60*10:
-            timeout = True
-        else:
-            timeout = False
-
-        done = terminated or truncated or timeout
-        time.sleep(1/60)
-        env.render()
-        #print("Network output:", movement)
-        print("Chosen action:", action)
-       
-        #print("\nINFO:")
-        #print(info)
-
-    #print(f"{best_hidden_weight}\n")
-    #print(f"{best_hidden_biases}\n")
-    #print(f"{best_output_biases}\n")
-    #print(f"{best_output_weights}\n")
-                     
-'''
