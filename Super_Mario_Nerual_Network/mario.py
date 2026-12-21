@@ -13,6 +13,13 @@ import time
 import random
 import multiprocessing as mp
 import pygame
+from pathlib import Path
+
+# File saving settings
+BASE_DIR = Path(__file__).resolve().parent
+NETWORK_DIR = BASE_DIR / "Saved_Networks"
+
+NETWORK_DIR.mkdir(exist_ok=True)
 
 # Defines a single layer of neurons
 class Neural_Layer:
@@ -61,31 +68,38 @@ def main():
     population_size = 8
     generations = 10
 
-    try: 
+    try:
+        # Load best network and load the best fitness 
         best_network = load_network("best_network")
         network_population = [best_network] + [None] * (population_size - 1)
         best_fitness_total = best_network.fitness
 
+        # Load remaining networks
+        for i in range(population_size):
+            network_population[i] = load_network(f"network_{i}")
+
     except FileNotFoundError:
+        # Assigns default values if no files are created yet
         network_population = [None] * population_size
         best_fitness_total = float("-inf")
 
     # Initialize Pygame
     pygame.init()
 
+    # Settings for pygame window
     screen = pygame.display.set_mode((1152, 540))
     pygame.display.set_caption("Neuroevolution")
-
+    # Clock for pygame to keep time
     clock = pygame.time.Clock()
 
     try:
 
         with mp.Manager() as manager:
-
+            # Variable that keeps track of the current frames on each pygame window
             frames = manager.dict()
 
             with mp.Pool(processes=population_size) as pool:
-
+                # Repeat this loop for every generation
                 for generation in range(generations):
                     pygame.display.set_caption(f"Neuroevolution | Generation {generation + 1}")
                     frames.clear()
@@ -113,15 +127,19 @@ def main():
                     print(f"Generation: {generation + 1}")
                     print(f"Best fitness: {best_network.fitness}")
 
-                    # Save best network:
+
+                    # Save all networks 
                     if best_network.fitness > best_network_total:
                         best_network_total = best_network.fitness
-                        save_network(best_network, "best_network")
 
-
+                    for i in range(population_size):
+                        if network_population[i].fitness >= best_network_total:
+                            save_network(best_network, "best_network")
+                        else:
+                            save_network(network_population[i], f"network_{i}")
+                        
                     # Do not breed after final generation
                     if generation == generations - 1:
-
                         break
 
                     network_population = create_new_generation(generation,population_size,network_population)
@@ -130,7 +148,7 @@ def main():
         pygame.quit()
         
 
-        
+# Creates the new next generation of neural networks        
 def create_new_generation(generation, population_size, network_population):
     # Rank the networks by their fitness in the network_population list
     network_population.sort(key=lambda network: network.fitness,reverse=True)
@@ -163,7 +181,7 @@ def create_new_generation(generation, population_size, network_population):
 
     return new_population
     
-
+# Runs the mario game with the input from the neural network
 def run_networks(network_id, network, frames):
     # Creates a network if one is not passed to the function
     if network is None:
@@ -180,6 +198,7 @@ def run_networks(network_id, network, frames):
     
     return network
 
+# Creates the emulators that pygame can display
 def create_emulators(screen, frames, population_size):
     screen.fill((25, 25, 25))
 
@@ -205,6 +224,7 @@ def create_emulators(screen, frames, population_size):
 
     pygame.display.flip()
 
+# Plays a single mario game, and returns the fitness of the neural network
 def play_episode(env, network, network_id, frames):
     state, info = env.reset(seed=567)
 
@@ -261,6 +281,7 @@ def play_episode(env, network, network_id, frames):
 
     return fitness
 
+# Creates the grud that the neural network uses as input for the calculations
 def get_visible_grid(env):
     ram = env.unwrapped.ram
 
@@ -315,8 +336,8 @@ def get_visible_grid(env):
     return grid
 
 
-
-def tile_to_ram_address(x, y): # This function returns the RAM adress of a single tile
+# Returns the RAM address of a single tile
+def tile_to_ram_address(x, y): 
     page = x // 16
     x_in_page = x % 16
     y_in_memory = page * 13 + y
@@ -374,10 +395,11 @@ def mutate(network, mutation_rate):
         if random.random() < mutation_rate:
             network.output_layer.biases[0, i] += np.random.normal(0,0.05)
 
+# Saves a neural networks weights and biases to file
 def save_network(network, name):
     filename = f"{name}.npz"
     np.savez(
-        filename,
+        NETWORK_DIR / filename,
         hidden_weights=network.hidden_layer.weights,
         hidden_biases=network.hidden_layer.biases,
         output_weights=network.output_layer.weights,
@@ -385,9 +407,10 @@ def save_network(network, name):
         fitness=network.fitness
     )
 
+# Loads a neural networks weights and biases from file
 def load_network(name):
     filename = f"{name}.npz"
-    with np.load(filename) as data:
+    with np.load(NETWORK_DIR / filename) as data:
         network = Nerual_Network(208, 10, 7)
         network.hidden_layer.weights = data["hidden_weights"]
         network.hidden_layer.biases = data["hidden_biases"]
@@ -398,6 +421,7 @@ def load_network(name):
         network.fitness = float(data["fitness"])
 
     return network
+
 
 if __name__ == "__main__":
     mp.set_start_method("spawn")
