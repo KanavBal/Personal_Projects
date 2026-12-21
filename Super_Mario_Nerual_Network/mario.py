@@ -57,9 +57,18 @@ class Nerual_Network:
 
 def main():
     # Set parameters for simulation
+    best_network_total = float('-inf')
     population_size = 8
     generations = 10
-    network_population = [None] * population_size
+
+    try: 
+        best_network = load_network("best_network")
+        network_population = [best_network] + [None] * (population_size - 1)
+        best_fitness_total = best_network.fitness
+
+    except FileNotFoundError:
+        network_population = [None] * population_size
+        best_fitness_total = float("-inf")
 
     # Initialize Pygame
     pygame.init()
@@ -104,9 +113,15 @@ def main():
                     print(f"Generation: {generation + 1}")
                     print(f"Best fitness: {best_network.fitness}")
 
+                    # Save best network:
+                    if best_network.fitness > best_network_total:
+                        best_network_total = best_network.fitness
+                        save_network(best_network, "best_network")
+
+
                     # Do not breed after final generation
                     if generation == generations - 1:
-                        
+
                         break
 
                     network_population = create_new_generation(generation,population_size,network_population)
@@ -359,6 +374,30 @@ def mutate(network, mutation_rate):
         if random.random() < mutation_rate:
             network.output_layer.biases[0, i] += np.random.normal(0,0.05)
 
+def save_network(network, name):
+    filename = f"{name}.npz"
+    np.savez(
+        filename,
+        hidden_weights=network.hidden_layer.weights,
+        hidden_biases=network.hidden_layer.biases,
+        output_weights=network.output_layer.weights,
+        output_biases=network.output_layer.biases,
+        fitness=network.fitness
+    )
+
+def load_network(name):
+    filename = f"{name}.npz"
+    with np.load(filename) as data:
+        network = Nerual_Network(208, 10, 7)
+        network.hidden_layer.weights = data["hidden_weights"]
+        network.hidden_layer.biases = data["hidden_biases"]
+
+        network.output_layer.weights = data["output_weights"]
+        network.output_layer.biases = data["output_biases"]
+
+        network.fitness = float(data["fitness"])
+
+    return network
 
 if __name__ == "__main__":
     mp.set_start_method("spawn")
