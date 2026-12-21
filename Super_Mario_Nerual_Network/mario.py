@@ -12,6 +12,7 @@ import time
 import random
 import multiprocessing as mp
 
+# Defines a single layer of neurons
 class Neural_Layer:
     # Initializes a neuron, takes amout of neurons and input pr. neuron as input
     def __init__(self, n_inputs, n_neurons): 
@@ -22,16 +23,19 @@ class Neural_Layer:
         # Forward function, that takes the inputs, and returns the output. 
         self.output = np.dot(inputs, self.weights) + self.biases
 
+# Defines Rectified Linear Unit function for a single neuron (Makes all negative values = 0)
 class Activation_ReLU:
     def forward(self, inputs):
         self.output = np.maximum(0, inputs)
 
+# Defines Softmax function, used for all output layers, that converts outputs to a probabilty between possible moves. 
 class Activation_Softmax:
     def forward(self, inputs):
         exp_values = np.exp(inputs - np.max(inputs, axis=1, keepdims=True))
         probabilities = exp_values/np.sum(exp_values, axis=1, keepdims=True)
         self.output = probabilities
 
+# Defines an entire neural network. 
 class Nerual_Network:
     def __init__(self, input_size, hidden_size, output_size):
         self.hidden_layer = Neural_Layer(input_size, hidden_size)
@@ -50,62 +54,60 @@ class Nerual_Network:
 
 
 def main():
-
     # Set parameters for simulation
-    population_size = 6
+    population_size = 8
     generations = 10
-
     network_population = [None] * population_size
 
+    with mp.Pool(processes=population_size) as pool:
+        for generation in range(generations):  # Number of generations
 
-    for generation in range(generations):  # Number of generations
+            # Run mario games for every neural network and add them to the network population
+            network_population = pool.map(run_networks, network_population)
 
-        for i in range(population_size):
-            network_population[i] = run_network(network_population[i])
+            # Do not reproduce after the final generation
+            if generation == generations - 1:
+                break
 
-        # Rank the networks
-        network_population.sort(
-            key=lambda network: network.fitness,
-            reverse=True
-        )
-
-        # Select the best network and keep it for next round 
-        best_network = network_population[0]
-        print(f"Generation: {generation + 1}")
-        print(f"Best fitness: {best_network.fitness}")
-
-
-        # Do not reproduce after the final generation
-        if generation == generations - 1:
-            break
-
-        # Create mating pool
-        mating_pool = []
-
-        for network in network_population:
-            n = max(1, int(network.fitness / 10))
-            for _ in range(n):
-                mating_pool.append(network)
-
-        # Preserve the best network
-        new_population = [best_network]
-
-        # Create children
-        while len(new_population) < population_size:
-            parent1 = random.choice(mating_pool) # Choose random parent A
-            parent2 = random.choice(mating_pool) # Choose random parent B 
-            child = crossover(parent1, parent2) # Create chile of random parents
-
-            mutate(child, mutation_rate=0.01) # Mutate chile
-
-            new_population.append(child) # Add child to population of new networks
-
-        network_population = new_population # Replace old networks with new mutated ones
-
+            # Create a new generation of neural networks
+            network_population = create_new_generation(generation, population_size, network_population)
         
 
+        
+def create_new_generation(generation, population_size, network_population):
+    # Rank the networks by their fitness in the network_population list
+    network_population.sort(key=lambda network: network.fitness,reverse=True)
 
-def run_network(network=None):
+    # Select the best network and keep it for next round 
+    best_network = network_population[0]
+    print(f"Generation: {generation + 1}")
+    print(f"Best fitness: {best_network.fitness}")
+
+    # Create mating pool
+    mating_pool = []
+
+    for network in network_population:
+        n = max(1, int(network.fitness / 10))
+        for _ in range(n):
+            mating_pool.append(network)
+
+    # Preserve the best network
+    new_population = [best_network]
+
+    # Create children
+    while len(new_population) < population_size:
+        parent1 = random.choice(mating_pool) # Choose random parent A
+        parent2 = random.choice(mating_pool) # Choose random parent B 
+        child = crossover(parent1, parent2) # Create chile of random parents
+
+        mutate(child, mutation_rate=0.01) # Mutate chile
+
+        new_population.append(child) # Add child to population of new networks
+
+    return new_population
+    
+
+def run_networks(network=None):
     # Creates a network if one is not passed to the function
     if network is None:
         network = Nerual_Network(208, 10, 7)
@@ -282,9 +284,6 @@ def mutate(network, mutation_rate):
     for i in range(network.output_layer.biases.shape[1]):
         if random.random() < mutation_rate:
             network.output_layer.biases[0, i] += np.random.normal(0,0.05)
-
-
-
 
 
 if __name__ == "__main__":

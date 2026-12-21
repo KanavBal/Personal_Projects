@@ -47,16 +47,9 @@ def main():
 
     pygame.init()
 
-    window = pygame.display.set_mode(
-        (
-            display_width * columns,
-            display_height * rows
-        )
-    )
+    window = pygame.display.set_mode((display_width * columns,display_height * rows))
 
-    pygame.display.set_caption(
-        "Mario Neural Network Training"
-    )
+    pygame.display.set_caption("Mario Neural Network Training")
 
     clock = pygame.time.Clock()
 
@@ -71,10 +64,7 @@ def main():
         for i, env in enumerate(environments):
 
             # Random action for testing
-            action = random.randint(
-                0,
-                env.action_space.n - 1
-            )
+            action = random.randint(0,env.action_space.n - 1)
 
             state, reward, terminated, truncated, info = env.step(action)
 
@@ -93,13 +83,7 @@ def main():
 
             surface = pygame.surfarray.make_surface(frame)
 
-            surface = pygame.transform.scale(
-                surface,
-                (
-                    display_width,
-                    display_height
-                )
-            )
+            surface = pygame.transform.scale(surface,(display_width,display_height))
 
             # Determine where this emulator goes
             column = i % columns
@@ -108,18 +92,13 @@ def main():
             x = column * display_width
             y = row * display_height
 
-            window.blit(
-                surface,
-                (x, y)
-            )
+            window.blit(surface,(x, y))
 
         pygame.display.flip()
-
         clock.tick(60)
 
     for env in environments:
         env.close()
-
     pygame.quit()
 
 
