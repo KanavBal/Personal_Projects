@@ -3,6 +3,7 @@ This program imports a mario game, and uses an untrained neural network to try a
 the game optimally. 
 '''
 
+# Importing necessary libraries
 import gymnasium as gym
 from nes_py.wrappers import JoypadSpace
 import gym_super_mario_bros
@@ -11,6 +12,7 @@ import numpy as np
 import time
 import random
 import multiprocessing as mp
+import pygame
 
 # Defines a single layer of neurons
 class Neural_Layer:
@@ -59,18 +61,58 @@ def main():
     generations = 10
     network_population = [None] * population_size
 
-    with mp.Pool(processes=population_size) as pool:
-        for generation in range(generations):  # Number of generations
+    # Initialize Pygame
+    pygame.init()
 
-            # Run mario games for every neural network and add them to the network population
-            network_population = pool.map(run_networks, network_population)
+    screen = pygame.display.set_mode((1152, 540))
+    pygame.display.set_caption("Neuroevolution")
 
-            # Do not reproduce after the final generation
-            if generation == generations - 1:
-                break
+    clock = pygame.time.Clock()
 
-            # Create a new generation of neural networks
-            network_population = create_new_generation(generation, population_size, network_population)
+    try:
+
+        with mp.Manager() as manager:
+
+            frames = manager.dict()
+
+            with mp.Pool(processes=population_size) as pool:
+
+                for generation in range(generations):
+                    pygame.display.set_caption(f"Neuroevolution | Generation {generation + 1}")
+                    frames.clear()
+
+                    # Prepare arguments for each emulator
+                    arguments = [(i, network_population[i], frames) for i in range(population_size)]
+                    # Start emulators in the background
+                    result = pool.starmap_async(run_networks,arguments)
+
+                    # Update Pygame while emulators are running
+                    while not result.ready():
+                        for event in pygame.event.get():
+                            if event.type == pygame.QUIT:
+                                return
+
+                        create_emulators(screen,frames,population_size)
+                        clock.tick(30)
+
+                    # Retrieve evaluated neural networks
+                    network_population = result.get()
+
+                    # Display statistics
+                    best_network = max(network_population,key=lambda network: network.fitness)
+
+                    print(f"Generation: {generation + 1}")
+                    print(f"Best fitness: {best_network.fitness}")
+
+                    # Do not breed after final generation
+                    if generation == generations - 1:
+                        
+                        break
+
+                    network_population = create_new_generation(generation,population_size,network_population)
+
+    finally:
+        pygame.quit()
         
 
         
@@ -107,24 +149,48 @@ def create_new_generation(generation, population_size, network_population):
     return new_population
     
 
-def run_networks(network=None):
+def run_networks(network_id, network, frames):
     # Creates a network if one is not passed to the function
     if network is None:
         network = Nerual_Network(208, 10, 7)
 
-    env = gym.make('SuperMarioBros-v0', render_mode='human') # Renders the window
+    env = gym.make('SuperMarioBros-v0', render_mode=None) # Renders the window
     env = JoypadSpace(env, SIMPLE_MOVEMENT) # Enables predefined simpler movement 
 
     try:
         # Run the network and assign fitness
-        network.fitness = play_episode(env, network)
+        network.fitness = play_episode(env, network, network_id, frames)
     finally:
         env.close()
     
     return network
 
+def create_emulators(screen, frames, population_size):
+    screen.fill((25, 25, 25))
 
-def play_episode(env, network):
+    width = 288
+    height = 270
+    columns = 4
+
+    for i in range(population_size):
+
+        frame = frames.get(i)
+
+        if frame is None:
+            continue
+
+        surface = pygame.surfarray.make_surface(np.transpose(frame, (1, 0, 2)))
+
+        surface = pygame.transform.scale(surface, (width, height))
+
+        x = (i % columns) * width
+        y = (i // columns) * height
+
+        screen.blit(surface, (x, y))
+
+    pygame.display.flip()
+
+def play_episode(env, network, network_id, frames):
     state, info = env.reset(seed=567)
 
     ram = env.unwrapped.ram
@@ -136,16 +202,26 @@ def play_episode(env, network):
     steps_without_progress = 0
     score = 0
     done = False
+    last_frame_time = 0
     while not done:            
         # Gets the current grid and prints it to the console
         grid = get_visible_grid(env)
-        for row in grid: # Prints entire grid, row by row
+
+        ''' # Prints entire grid, row by row in console
+        for row in grid: 
             print(row)
+        '''
 
         network_input = np.array(grid).flatten().reshape(1, -1)
         prediction = network.predict(network_input)
         action = int(np.argmax(prediction))
         state, reward, terminated, truncated, info = env.step(action)
+
+        current_time = time.monotonic()
+        if current_time - last_frame_time >= 1 / 30:
+            frames[network_id] = state.copy()
+            last_frame_time = current_time
+        time.sleep(1/60)
         score = info["score"]
         ram = env.unwrapped.ram
         mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
@@ -164,8 +240,6 @@ def play_episode(env, network):
             timeout = False
 
         done = terminated or truncated or timeout
-        time.sleep(1/60)
-        env.render()
 
     distance = furthest_x - start_x
     fitness = distance + 0.1 * score
