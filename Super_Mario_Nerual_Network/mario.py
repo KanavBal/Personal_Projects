@@ -87,7 +87,7 @@ def main():
     pygame.init()
 
     # Settings for pygame window
-    screen = pygame.display.set_mode((1152, 540))
+    screen = pygame.display.set_mode((1230, 810))
     pygame.display.set_caption("Neuroevolution")
     # Clock for pygame to keep time
     clock = pygame.time.Clock()
@@ -95,13 +95,13 @@ def main():
     try:
 
         with mp.Manager() as manager:
-            # Variable that keeps track of the current frames on each pygame window
+            # Directory that keeps track of the data for current frames on each pygame window
             frames = manager.dict()
 
             with mp.Pool(processes=population_size) as pool:
                 # Repeat this loop for every generation
                 for generation in range(generations):
-                    pygame.display.set_caption(f"Neuroevolution | Generation {generation + 1}")
+                    pygame.display.set_caption(f"Super Mario | Neuroevolution")
                     frames.clear()
 
                     # Prepare arguments for each emulator
@@ -115,7 +115,7 @@ def main():
                             if event.type == pygame.QUIT:
                                 return
 
-                        create_emulators(screen,frames,population_size)
+                        create_emulators(screen,frames,population_size, best_network_total, generation)
                         clock.tick(30)
 
                     # Retrieve evaluated neural networks
@@ -123,10 +123,6 @@ def main():
 
                     # Display statistics
                     best_network = max(network_population,key=lambda network: network.fitness)
-
-                    print(f"Generation: {generation + 1}")
-                    print(f"Best fitness: {best_network.fitness}")
-
 
                     # Save all networks 
                     if best_network.fitness > best_network_total:
@@ -199,28 +195,72 @@ def run_networks(network_id, network, frames):
     return network
 
 # Creates the emulators that pygame can display
-def create_emulators(screen, frames, population_size):
+def create_emulators(screen, frames, population_size, best_network_total, generation):
     screen.fill((25, 25, 25))
 
     width = 288
     height = 270
+
+    panel_width = 300
+    panel_height = 340
+
     columns = 4
+    gap = 10
+
+    font = pygame.font.SysFont("Arial", 18)
 
     for i in range(population_size):
 
-        frame = frames.get(i)
+        data = frames.get(i)
+        if data is not None:
+            frame, fitness, score = data
+        else:
+            frame = None
+            fitness = 0
+            score = 0
 
-        if frame is None:
-            continue
+        # Create an individual container
+        panel = pygame.Surface((panel_width, panel_height))
+        panel.fill((40, 40, 40))
 
-        surface = pygame.surfarray.make_surface(np.transpose(frame, (1, 0, 2)))
+        # Create and display the emulator image
+        if frame is not None:
+            surface = pygame.surfarray.make_surface(np.transpose(frame, (1, 0, 2)))
+            surface = pygame.transform.scale(surface, (width, height))
+            panel.blit(surface, (6, 5))
 
-        surface = pygame.transform.scale(surface, (width, height))
+        # Add text underneath the emulator
+        text = font.render(f"Network {i + 1}",True,(255, 255, 255))
+        panel.blit(text, (10, 285))
 
-        x = (i % columns) * width
-        y = (i // columns) * height
+        # Add fitness number for each neural network:
+        text = font.render(f"Fitness: {fitness:.1f}",True,(255, 255, 255))
+        panel.blit(text, (10, 310))
+        
 
-        screen.blit(surface, (x, y))
+
+        # Calculate the position of the panel
+        x = (i % columns) * (panel_width + gap)
+        y = (i // columns) * (panel_height + gap)
+
+        # Display the entire panel
+        screen.blit(panel, (x, y))
+
+    # Create data display container
+    panel = pygame.Surface((1230, 110))
+    panel.fill((40, 40, 40))
+
+    if best_network_total != float('-inf'):
+        text = font.render(f"Best Fitness: {best_network_total}",True,(255, 255, 255))
+        panel.blit(text, (10, 20))
+    else:
+        text = font.render(f"No best fitness calculated yet.",True,(255, 255, 255))
+        panel.blit(text, (10, 20))
+
+    text = font.render(f"Generation: {generation + 1}",True,(255, 255, 255))
+    panel.blit(text, (10, 50))
+
+    screen.blit(panel, (0, 700))
 
     pygame.display.flip()
 
@@ -250,12 +290,8 @@ def play_episode(env, network, network_id, frames):
         network_input = np.array(grid).flatten().reshape(1, -1)
         prediction = network.predict(network_input)
         action = int(np.argmax(prediction))
-        state, reward, terminated, truncated, info = env.step(action)
+        state, reward, terminated, truncated, info = env.step(action)        
 
-        current_time = time.monotonic()
-        if current_time - last_frame_time >= 1 / 30:
-            frames[network_id] = state.copy()
-            last_frame_time = current_time
         time.sleep(1/60)
         score = info["score"]
         ram = env.unwrapped.ram
@@ -276,8 +312,17 @@ def play_episode(env, network, network_id, frames):
 
         done = terminated or truncated or timeout
 
-    distance = furthest_x - start_x
-    fitness = distance + 0.1 * score
+        # Calculate current fitness
+        distance = furthest_x - start_x
+        fitness = distance + 0.1 * score
+
+        # Share current data with main process
+        current_time = time.monotonic()
+
+        if current_time - last_frame_time >= 1 / 30 or done:
+            frames[network_id] = (state.copy(),fitness,score)
+
+            last_frame_time = current_time
 
     return fitness
 
