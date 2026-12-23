@@ -78,14 +78,18 @@ class Nerual_Network:
 def main():
     # Set parameters for simulation
     best_network_total = float('-inf')
-    generations = 100
-    population_size = 8
     best_fitness_list = []
     generations_list = []
     graph = None
     csv_name = "data.csv"
     completed_generations = 0
 
+    # Settings for training
+    generations = 100
+    population_size = 32
+    display_emulators = 8
+    mutation_rate = 0.025
+    worker_processes = 8
 
     try:
         # Load best network and load the best fitness 
@@ -143,7 +147,7 @@ def main():
             # Directory that keeps track of the data for current frames on each pygame window
             frames = manager.dict()
 
-            with mp.Pool(processes=population_size) as pool:
+            with mp.Pool(processes=worker_processes) as pool:
                 # Repeat this loop for every generation
                 for generation in range(generations):
                     pygame.display.set_caption(f"Super Mario | Neuroevolution")
@@ -160,7 +164,7 @@ def main():
                             if event.type == pygame.QUIT:
                                 return
 
-                        create_emulators(screen,frames,population_size, best_network_total, generation, graph, completed_generations)
+                        create_emulators(screen,frames,display_emulators, best_network_total, generation, graph, completed_generations, population_size)
                         clock.tick(30)
 
                     # Retrieve evaluated neural networks
@@ -187,13 +191,13 @@ def main():
                     if generation == generations - 1:
                         break
 
-                    network_population = create_new_generation(generation,population_size,network_population)
+                    network_population = create_new_generation(generation,population_size,network_population, mutation_rate)
     finally:
         pygame.quit()
         
 
 # Creates the new next generation of neural networks        
-def create_new_generation(generation, population_size, network_population):
+def create_new_generation(generation, population_size, network_population, mutation_rate):
     # Rank the networks by their fitness in the network_population list
     network_population.sort(key=lambda network: network.fitness,reverse=True)
 
@@ -217,7 +221,7 @@ def create_new_generation(generation, population_size, network_population):
         parent2 = random.choice(mating_pool) # Choose random parent B 
         child = crossover(parent1, parent2) # Create chile of random parents
 
-        mutate(child, mutation_rate=0.01) # Mutate chile
+        mutate(child, mutation_rate) # Mutate chile
 
         new_population.append(child) # Add child to population of new networks
 
@@ -241,7 +245,7 @@ def run_networks(network_id, network, frames):
     return network
 
 # Creates the emulators that pygame can display
-def create_emulators(screen, frames, population_size, best_network_total, generation, graph, completed_generation):
+def create_emulators(screen, frames, display_emulators, best_network_total, generation, graph, completed_generation, population_size):
     screen.fill((25, 25, 25))
 
     width = 216
@@ -255,15 +259,12 @@ def create_emulators(screen, frames, population_size, best_network_total, genera
 
     font = pygame.font.SysFont("Arial", 18)
 
-    for i in range(population_size):
+    ranked_networks = sorted(frames.items(),key=lambda item: item[1][1],reverse=True)
+    top_networks = ranked_networks[:display_emulators]
 
-        data = frames.get(i)
-        if data is not None:
-            frame, fitness, score = data
-        else:
-            frame = None
-            fitness = 0
-            score = 0
+    for i, (network_id, data) in enumerate(top_networks):
+
+        frame, fitness, score = data
 
         # Create an individual container
         panel = pygame.Surface((panel_width, panel_height))
@@ -276,7 +277,7 @@ def create_emulators(screen, frames, population_size, best_network_total, genera
             panel.blit(surface, (6, 5))
 
         # Add text underneath the emulator
-        text = font.render(f"Network {i + 1}",True,(255, 255, 255))
+        text = font.render(f"Rank: {i + 1} | Network: {network_id + 1}",True,(255, 255, 255))
         panel.blit(text, (7.5, 213.75))
 
         # Add fitness number for each neural network:
@@ -314,6 +315,9 @@ def create_emulators(screen, frames, population_size, best_network_total, genera
 
     text = font.render(f"Generation: {generation + 1 + completed_generation}",True,(255, 255, 255))
     panel.blit(text, (10, 50))
+
+    text = font.render(f"Total population: {population_size}",True,(255, 255, 255))
+    panel.blit(text, (10, 80))
 
 
 
@@ -588,7 +592,7 @@ def save_progress(best_network, best_network_total, population_size, network_pop
 
     # Save all networks
     for i in range(population_size):
-        save_network(network_population[i], f"network_{i}")
+        save_network(network_population[i], f"network_{i+1}")
 
     # Save information about training to CSV file:
     with open(NETWORK_DIR / csv_name, "a") as file:
