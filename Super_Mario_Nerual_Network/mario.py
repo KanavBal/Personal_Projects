@@ -4,15 +4,28 @@ the game optimally.
 '''
 
 # Importing necessary libraries
+
+# For running mario:
 import gymnasium as gym
 from nes_py.wrappers import JoypadSpace
 import gym_super_mario_bros
 from gym_super_mario_bros.actions import SIMPLE_MOVEMENT
+
+# For mathematics:
 import numpy as np
 import time
 import random
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+# For data processing
 import multiprocessing as mp
+import csv
+
+# For display:
 import pygame
+
+# For saving files:
 from pathlib import Path
 
 # File saving settings
@@ -65,14 +78,20 @@ class Nerual_Network:
 def main():
     # Set parameters for simulation
     best_network_total = float('-inf')
+    generations = 100
     population_size = 8
-    generations = 10
+    best_fitness_list = []
+    generations_list = []
+    graph = None
+    csv_name = "data.csv"
+    completed_generations = 0
+
 
     try:
         # Load best network and load the best fitness 
         best_network = load_network("best_network")
         network_population = [best_network] + [None] * (population_size - 1)
-        best_fitness_total = best_network.fitness
+        best_network_total = best_network.fitness
 
         # Load remaining networks
         for i in range(population_size):
@@ -81,13 +100,39 @@ def main():
     except FileNotFoundError:
         # Assigns default values if no files are created yet
         network_population = [None] * population_size
-        best_fitness_total = float("-inf")
+        best_network_total = float("-inf")
+
+    # Loading data from CSV file
+    try:
+        with open(NETWORK_DIR / csv_name, "r") as file:
+            reader = csv.DictReader(file)
+            for line in reader:
+                completed_generations += 1
+                generations_list.append(float(line["generation"]))
+                best_fitness_list.append(float(line["best_fitness"]))
+        if best_fitness_list:
+            best_network_total = max(best_network_total,max(best_fitness_list))        
+
+        generations = generations - completed_generations
+
+    except FileNotFoundError:
+        with open(NETWORK_DIR / csv_name, "a") as file:
+            writer = csv.DictWriter(file, fieldnames=["generation", "best_fitness"])
+            writer.writeheader()
+        generations = 100
+        best_network_total = float('-inf')
+
+
 
     # Initialize Pygame
     pygame.init()
 
+    if generations_list:
+        graph = graph_to_surface(generations_list,best_fitness_list)
+
     # Settings for pygame window
-    screen = pygame.display.set_mode((1230, 810))
+    # 1230
+    screen = pygame.display.set_mode((1500, 810))
     pygame.display.set_caption("Neuroevolution")
     # Clock for pygame to keep time
     clock = pygame.time.Clock()
@@ -115,7 +160,7 @@ def main():
                             if event.type == pygame.QUIT:
                                 return
 
-                        create_emulators(screen,frames,population_size, best_network_total, generation)
+                        create_emulators(screen,frames,population_size, best_network_total, generation, graph, completed_generations)
                         clock.tick(30)
 
                     # Retrieve evaluated neural networks
@@ -123,6 +168,11 @@ def main():
 
                     # Display statistics
                     best_network = max(network_population,key=lambda network: network.fitness)
+                    generations_list.append(generation + 1 + completed_generations)
+                    best_fitness_list.append(best_network.fitness)
+
+                    # Generate graph
+                    graph = graph_to_surface(generations_list, best_fitness_list)
 
                     # Save all networks 
                     if best_network.fitness > best_network_total:
@@ -133,13 +183,17 @@ def main():
                             save_network(best_network, "best_network")
                         else:
                             save_network(network_population[i], f"network_{i}")
-                        
+
+                    # Save information to CSV file:
+                    with open(NETWORK_DIR / csv_name, "a") as file:
+                        writer = csv.DictWriter(file, fieldnames=["generation", "best_fitness"])
+                        writer.writerow({"generation": generation + 1 + completed_generations, "best_fitness": best_network_total})
+
                     # Do not breed after final generation
                     if generation == generations - 1:
                         break
 
                     network_population = create_new_generation(generation,population_size,network_population)
-
     finally:
         pygame.quit()
         
@@ -151,8 +205,6 @@ def create_new_generation(generation, population_size, network_population):
 
     # Select the best network and keep it for next round 
     best_network = network_population[0]
-    print(f"Generation: {generation + 1}")
-    print(f"Best fitness: {best_network.fitness}")
 
     # Create mating pool
     mating_pool = []
@@ -195,17 +247,17 @@ def run_networks(network_id, network, frames):
     return network
 
 # Creates the emulators that pygame can display
-def create_emulators(screen, frames, population_size, best_network_total, generation):
+def create_emulators(screen, frames, population_size, best_network_total, generation, graph, completed_generation):
     screen.fill((25, 25, 25))
 
-    width = 288
-    height = 270
+    width = 216
+    height = 195
 
-    panel_width = 300
-    panel_height = 340
+    panel_width = 225
+    panel_height = 255
 
     columns = 4
-    gap = 10
+    gap = 7
 
     font = pygame.font.SysFont("Arial", 18)
 
@@ -231,11 +283,11 @@ def create_emulators(screen, frames, population_size, best_network_total, genera
 
         # Add text underneath the emulator
         text = font.render(f"Network {i + 1}",True,(255, 255, 255))
-        panel.blit(text, (10, 285))
+        panel.blit(text, (7.5, 213.75))
 
         # Add fitness number for each neural network:
         text = font.render(f"Fitness: {fitness:.1f}",True,(255, 255, 255))
-        panel.blit(text, (10, 310))
+        panel.blit(text, (7.5, 232.5))
         
 
 
@@ -246,8 +298,17 @@ def create_emulators(screen, frames, population_size, best_network_total, genera
         # Display the entire panel
         screen.blit(panel, (x, y))
 
-    # Create data display container
-    panel = pygame.Surface((1230, 110))
+    # Create data graph display container
+    panel = pygame.Surface((921, 286))
+    panel.fill((40, 40, 40))
+
+    if graph is not None:
+        panel.blit(graph, (0, 0))
+
+    screen.blit(panel, (0, 525))
+
+    # Create data text display container
+    panel = pygame.Surface((579, 810))
     panel.fill((40, 40, 40))
 
     if best_network_total != float('-inf'):
@@ -257,12 +318,18 @@ def create_emulators(screen, frames, population_size, best_network_total, genera
         text = font.render(f"No best fitness calculated yet.",True,(255, 255, 255))
         panel.blit(text, (10, 20))
 
-    text = font.render(f"Generation: {generation + 1}",True,(255, 255, 255))
+    text = font.render(f"Generation: {generation + 1 + completed_generation}",True,(255, 255, 255))
     panel.blit(text, (10, 50))
 
-    screen.blit(panel, (0, 700))
+
+
+    screen.blit(panel, (930, 0))
+
+
 
     pygame.display.flip()
+
+    
 
 # Plays a single mario game, and returns the fitness of the neural network
 def play_episode(env, network, network_id, frames):
@@ -292,7 +359,8 @@ def play_episode(env, network, network_id, frames):
         action = int(np.argmax(prediction))
         state, reward, terminated, truncated, info = env.step(action)        
 
-        time.sleep(1/60)
+        #time.sleep(1/60)
+
         score = info["score"]
         ram = env.unwrapped.ram
         mario_level_x = int(ram[0x6D]) * 256 + int(ram[0x86]) # Gets the absolute pos of mario
@@ -467,6 +535,56 @@ def load_network(name):
 
     return network
 
+def create_graph(generations, fitness):
+    fig = Figure(figsize=(9.21, 2.86), dpi=100)
+    ax = fig.add_subplot(111)
+
+    # Background
+    fig.set_facecolor("#282828")
+    ax.set_facecolor("#282828")
+
+    # Plot
+    ax.plot(generations,fitness,color="#00CC88",linewidth=2,marker="o",markersize=3)
+
+    # Shading underneath graph
+    ax.fill_between(generations,fitness,color="#00CC88",alpha=0.08)
+
+    # Title
+    ax.set_title("Fitness History",color="white",fontsize=15,fontweight="bold",loc="left")
+
+    # Axis labels
+    ax.set_xlabel("Generation", color="#BBBBBB", fontsize=10)
+
+    ax.set_ylabel("Fitness", color="#BBBBBB", fontsize=10)
+
+    # Axis numbers
+    ax.tick_params(colors="#AAAAAA", labelsize=10)
+
+    # Gridlines
+    ax.grid(True,axis="y",color="white",linestyle="--",alpha=0.1)
+
+    # Borders
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.spines["bottom"].set_color("#555555")
+    ax.spines["left"].set_color("#555555")
+
+    # Layout
+    fig.tight_layout(pad=1.5)
+
+    return fig
+
+
+def graph_to_surface(generations, fitness):
+    fig = create_graph(generations, fitness)
+
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+
+    buffer = canvas.buffer_rgba()
+    size = canvas.get_width_height()
+
+    return pygame.image.frombuffer(buffer, size, "RGBA").copy()
 
 if __name__ == "__main__":
     mp.set_start_method("spawn")
