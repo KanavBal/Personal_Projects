@@ -174,21 +174,15 @@ def main():
                     # Generate graph
                     graph = graph_to_surface(generations_list, best_fitness_list)
 
-                    # Save all networks 
-                    if best_network.fitness > best_network_total:
-                        best_network_total = best_network.fitness
-
-                    for i in range(population_size):
-                        if network_population[i].fitness >= best_network_total:
-                            save_network(best_network, "best_network")
-                        else:
-                            save_network(network_population[i], f"network_{i}")
-
-                    # Save information to CSV file:
-                    with open(NETWORK_DIR / csv_name, "a") as file:
-                        writer = csv.DictWriter(file, fieldnames=["generation", "best_fitness"])
-                        writer.writerow({"generation": generation + 1 + completed_generations, "best_fitness": best_network_total})
-
+                    best_network_total = save_progress(
+                        best_network,
+                        best_network_total,
+                        population_size,
+                        network_population,
+                        csv_name,
+                        generation,
+                        completed_generations
+                        )
                     # Do not breed after final generation
                     if generation == generations - 1:
                         break
@@ -585,6 +579,24 @@ def graph_to_surface(generations, fitness):
     size = canvas.get_width_height()
 
     return pygame.image.frombuffer(buffer, size, "RGBA").copy()
+
+def save_progress(best_network, best_network_total, population_size, network_population, csv_name, generation, completed_generations):
+    # Save best network in it's own file 
+    if best_network.fitness > best_network_total:
+        best_network_total = best_network.fitness
+        save_network(best_network, "best_network")
+
+    # Save all networks
+    for i in range(population_size):
+        save_network(network_population[i], f"network_{i}")
+
+    # Save information about training to CSV file:
+    with open(NETWORK_DIR / csv_name, "a") as file:
+        writer = csv.DictWriter(file, fieldnames=["generation", "best_fitness"])
+        writer.writerow({"generation": generation + 1 + completed_generations, "best_fitness": best_network_total})
+
+    return best_network_total
+
 
 if __name__ == "__main__":
     mp.set_start_method("spawn")
