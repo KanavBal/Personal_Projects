@@ -73,7 +73,21 @@ class Nerual_Network:
         self.activation_softmax.forward(self.output_layer.output)
         return self.activation_softmax.output
 
+# Button definitions:
+mutation_decrease = pygame.Rect(950, 150, 40, 35)
+mutation_increase = pygame.Rect(1160, 150, 40, 35)
 
+# Speed dropdown definitions:
+speed_dropdown = pygame.Rect(950, 210, 250, 35)
+
+speed_options = [
+    ("0.25x Speed", 15),
+    ("0.5x Speed", 30),
+    ("1x Speed", 60),
+    ("2x Speed", 120),
+    ("4x Speed", 240),
+    ("Unlimited", 0)
+]
 
 def main():
     # Set parameters for simulation
@@ -85,11 +99,12 @@ def main():
     completed_generations = 0
 
     # Settings for training
-    generations = 100
+    generations = 500
     population_size = 32
     display_emulators = 8
-    mutation_rate = 0.025
+    mutation_rate = 0.05
     worker_processes = 8
+
 
     try:
         # Load best network and load the best fitness 
@@ -99,7 +114,7 @@ def main():
 
         # Load remaining networks
         for i in range(population_size):
-            network_population[i] = load_network(f"network_{i}")
+            network_population[i] = load_network(f"network_{i+1}")
 
     except FileNotFoundError:
         # Assigns default values if no files are created yet
@@ -123,8 +138,6 @@ def main():
         with open(NETWORK_DIR / csv_name, "a") as file:
             writer = csv.DictWriter(file, fieldnames=["generation", "best_fitness"])
             writer.writeheader()
-        generations = 100
-        best_network_total = float('-inf')
 
 
 
@@ -146,6 +159,8 @@ def main():
         with mp.Manager() as manager:
             # Directory that keeps track of the data for current frames on each pygame window
             frames = manager.dict()
+            emulator_speed = manager.Value("i", 60)
+            dropdown_open = False
 
             with mp.Pool(processes=worker_processes) as pool:
                 # Repeat this loop for every generation
@@ -154,7 +169,7 @@ def main():
                     frames.clear()
 
                     # Prepare arguments for each emulator
-                    arguments = [(i, network_population[i], frames) for i in range(population_size)]
+                    arguments = [(i, network_population[i], frames, emulator_speed) for i in range(population_size)]
                     # Start emulators in the background
                     result = pool.starmap_async(run_networks,arguments)
 
@@ -163,8 +178,32 @@ def main():
                         for event in pygame.event.get():
                             if event.type == pygame.QUIT:
                                 return
+                            if event.type == pygame.MOUSEBUTTONDOWN:
+                                if event.button == 1:
 
-                        create_emulators(screen,frames,display_emulators, best_network_total, generation, graph, completed_generations, population_size)
+                                    # Increase or decrease mutation rate if buttons are pressed
+                                    if mutation_increase.collidepoint(event.pos):
+                                        mutation_rate = min(1.0, mutation_rate + 0.005)
+
+                                    elif mutation_decrease.collidepoint(event.pos):
+                                        mutation_rate = max(0.0, mutation_rate - 0.005)
+
+                                    # Change emulator speed with input from dropdown
+                                    if speed_dropdown.collidepoint(event.pos):
+                                        dropdown_open = not dropdown_open
+
+                                    elif dropdown_open:
+
+                                        for i, (label, fps) in enumerate(speed_options):
+                                            rect = pygame.Rect(speed_dropdown.x, speed_dropdown.bottom + i * 35,speed_dropdown.width,35)
+
+                                            if rect.collidepoint(event.pos):
+                                                emulator_speed.value = fps
+                                                break
+
+                                        dropdown_open = False
+
+                        create_emulators(screen,frames,display_emulators, best_network_total, generation, graph, completed_generations, population_size, mutation_rate, emulator_speed, dropdown_open)
                         clock.tick(30)
 
                     # Retrieve evaluated neural networks
@@ -228,24 +267,24 @@ def create_new_generation(generation, population_size, network_population, mutat
     return new_population
     
 # Runs the mario game with the input from the neural network
-def run_networks(network_id, network, frames):
+def run_networks(network_id, network, frames, emulator_speed):
     # Creates a network if one is not passed to the function
     if network is None:
-        network = Nerual_Network(208, 10, 7)
+        network = Nerual_Network(208, 18, 7)
 
     env = gym.make('SuperMarioBros-v0', render_mode=None) # Renders the window
     env = JoypadSpace(env, SIMPLE_MOVEMENT) # Enables predefined simpler movement 
 
     try:
         # Run the network and assign fitness
-        network.fitness = play_episode(env, network, network_id, frames)
+        network.fitness = play_episode(env, network, network_id, frames, emulator_speed)
     finally:
         env.close()
     
     return network
 
 # Creates the emulators that pygame can display
-def create_emulators(screen, frames, display_emulators, best_network_total, generation, graph, completed_generation, population_size):
+def create_emulators(screen, frames, display_emulators, best_network_total, generation, graph, completed_generation, population_size, mutation_rate, emulator_speed, dropdown_open):
     screen.fill((25, 25, 25))
 
     width = 216
@@ -318,19 +357,18 @@ def create_emulators(screen, frames, display_emulators, best_network_total, gene
 
     text = font.render(f"Total population: {population_size}",True,(255, 255, 255))
     panel.blit(text, (10, 80))
-
-
-
     screen.blit(panel, (930, 0))
 
+    draw_controls(screen, mutation_rate)
 
+    draw_speed_dropdown(screen, emulator_speed, dropdown_open)
 
     pygame.display.flip()
 
     
 
 # Plays a single mario game, and returns the fitness of the neural network
-def play_episode(env, network, network_id, frames):
+def play_episode(env, network, network_id, frames, emulator_speed):
     state, info = env.reset(seed=567)
 
     ram = env.unwrapped.ram
@@ -357,7 +395,10 @@ def play_episode(env, network, network_id, frames):
         action = int(np.argmax(prediction))
         state, reward, terminated, truncated, info = env.step(action)        
 
-        #time.sleep(1/60)
+        # Set the speed of emulators
+        fps = emulator_speed.value
+        if fps > 0:
+            time.sleep(1 / fps)
 
         score = info["score"]
         ram = env.unwrapped.ram
@@ -522,7 +563,7 @@ def save_network(network, name):
 def load_network(name):
     filename = f"{name}.npz"
     with np.load(NETWORK_DIR / filename) as data:
-        network = Nerual_Network(208, 10, 7)
+        network = Nerual_Network(208, 18, 7)
         network.hidden_layer.weights = data["hidden_weights"]
         network.hidden_layer.biases = data["hidden_biases"]
 
@@ -597,9 +638,48 @@ def save_progress(best_network, best_network_total, population_size, network_pop
     # Save information about training to CSV file:
     with open(NETWORK_DIR / csv_name, "a") as file:
         writer = csv.DictWriter(file, fieldnames=["generation", "best_fitness"])
-        writer.writerow({"generation": generation + 1 + completed_generations, "best_fitness": best_network_total})
+        writer.writerow({"generation": generation + 1 + completed_generations, "best_fitness": best_network.fitness})
 
     return best_network_total
+
+
+def draw_controls(screen, mutation_rate):
+    font = pygame.font.SysFont("Arial", 20)
+
+    # Mutation rate buttons:
+    pygame.draw.rect(screen, (60, 60, 60),mutation_decrease, border_radius=5)
+    pygame.draw.rect(screen, (60, 60, 60),mutation_increase, border_radius=5)
+
+    minus = font.render("-", True, (255, 255, 255))
+    plus = font.render("+", True, (255, 255, 255))
+
+    screen.blit(minus, minus.get_rect(center=mutation_decrease.center))
+    screen.blit(plus, plus.get_rect(center=mutation_increase.center))
+    text = font.render(f"Mutation: {mutation_rate * 100:.1f}%",True, (0, 204, 136))
+    screen.blit(text, (1000, 155))
+
+
+def draw_speed_dropdown(screen, emulator_speed, dropdown_open):
+    font = pygame.font.SysFont("Arial", 18)
+
+    pygame.draw.rect(screen, (60, 60, 60), speed_dropdown)
+
+    selected = next(
+        label for label, fps in speed_options
+        if fps == emulator_speed.value
+    )
+
+    text = font.render(selected + "  ▼", True, (255, 255, 255))
+
+    screen.blit(text, (speed_dropdown.x + 10, speed_dropdown.y + 7))
+
+    if dropdown_open:
+        for i, (label, fps) in enumerate(speed_options):
+            rect = pygame.Rect(speed_dropdown.x,speed_dropdown.bottom + i * 35,speed_dropdown.width,35)
+
+            pygame.draw.rect(screen, (70, 70, 70), rect)
+            text = font.render(label, True, (255, 255, 255))
+            screen.blit(text, (rect.x + 10, rect.y + 7))
 
 
 if __name__ == "__main__":
